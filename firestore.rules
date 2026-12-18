@@ -1,0 +1,18 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function manages(d) {
+      return me().active == true && (
+        (me().role == 'chairman' && d.role == 'manager') ||
+        (me().role == 'manager' && d.role == 'employee' && d.department == me().department));
+    }
+    match /users/{uid} {
+      allow read: if request.auth != null && (request.auth.uid == uid || (me().active == true &&
+        (me().role == 'chairman' || (me().role == 'manager' && resource.data.department == me().department))));
+      allow create: if request.auth != null && manages(request.resource.data) && request.resource.data.active == true;
+      allow update: if request.auth != null && manages(resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active']);
+    }
+  }
+}
