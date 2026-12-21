@@ -168,7 +168,7 @@ export default function Login() {
             {/* brand */}
             <div className="flex flex-col items-center text-center">
               <img
-                src="/assets/maha-news-logo.png"
+                src={`${import.meta.env.BASE_URL}assets/maha-news-logo.png`}
                 alt="MAHAA NEWS"
                 className="h-[72px] w-[72px] rounded-[20px] object-cover shadow-xl shadow-red-900/25"
               />
