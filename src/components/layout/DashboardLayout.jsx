@@ -1,143 +1,238 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { LayoutDashboard, Radio, Building2, Timer, FileText, UserPlus, ClipboardList, CheckCircle2, ListTodo, Inbox, Tv, LogOut } from 'lucide-react'
+import { LayoutDashboard, Radio, FileText, UserPlus, Inbox, Newspaper, Tv, LogOut, CalendarCheck } from 'lucide-react'
+import { getAuth } from 'firebase/auth'
+import { addDoc, collection, serverTimestamp } from 'firebase/firestore'
+import { db } from '../../services/firebase'
 import useAuth from '../../hooks/useAuth'
 import { logout } from '../../services/auth'
-import { subscribeUnassigned } from '../../services/desk'
-import { subscribeBroadcastBoard } from '../../services/broadcast'
+import { subscribeProduction } from '../../services/desk'
+import { subscribeIncoming } from '../../services/intake'
 import { HOME, INPUT_DEPT, DESK_DEPT, DESK_TEAM, BROADCAST_DEPT } from '../../utils/constants'
 
-// [path, label, icon, tile colour]
-const dashboard = ['', 'Dashboard', LayoutDashboard, 'bg-blue-500']
+// The department whose people (besides the Chairman) may see who came to work.
+// Must match the department name stored on HR users, and isHr() in firestore.rules.
+const HR_DEPT = 'HR'
+
+// [path, label, icon]
+const dashboard = ['', 'Dashboard', LayoutDashboard]
 const chairmanLinks = [
   dashboard,
-  ['monitoring', 'News monitoring', Radio, 'bg-brand'],
-  ['departments', 'Departments', Building2, 'bg-violet-500'],
-  ['processing', 'Processing time', Timer, 'bg-orange-500'],
-  ['reports', 'Reports', FileText, 'bg-cyan-600'],
+  ['monitoring', 'News monitoring', Radio],
+  ['reports', 'Reports', FileText],
 ]
-const inputLinks = [
-  dashboard,
-  ['assign', 'Assign tasks', ClipboardList, 'bg-orange-500'],
-  ['approvals', 'Approvals', CheckCircle2, 'bg-emerald-500'],
-]
-const assignLink = ['', 'Assign stories', Inbox, 'bg-violet-500']
-const deskLink = ['queue', 'Desk queue', Inbox, 'bg-violet-500']
-const outApprovals = ['output-approvals', 'Approvals', CheckCircle2, 'bg-emerald-500']
-const myTasks = ['tasks', 'My tasks', ListTodo, 'bg-orange-500']
-const team = ['team', 'Team', UserPlus, 'bg-pink-500']
-const broadcastQueue = ['', 'Broadcast queue', Tv, 'bg-brand']
-const myBroadcasts = ['', 'My broadcasts', Tv, 'bg-brand']
+const team = ['team', 'Team', UserPlus]
+const incomingLink = ['incoming', 'Incoming news', Inbox]
+const deskLink = ['queue', 'Desk queue', Newspaper]
+const ncrLink = ['', 'NCR queue', Tv]
+const attendanceLink = ['attendance', 'Attendance', CalendarCheck]
 
-function menuFor(user) {
+function baseMenu(user) {
   if (user.role === 'chairman') return [...chairmanLinks, team]
   if (user.role === 'manager') {
-    if (user.department === INPUT_DEPT) return [...inputLinks, team]
-    if (user.department === DESK_DEPT) return [assignLink, outApprovals, team]
-    if (user.department === BROADCAST_DEPT) return [broadcastQueue, team]
-    return [team]
+    // Managers only watch their department
+    return [INPUT_DEPT, DESK_DEPT, BROADCAST_DEPT].includes(user.department) ? [dashboard, team] : [team]
   }
-  if (user.department === BROADCAST_DEPT) return [myBroadcasts]
-  return [dashboard, myTasks, ...(DESK_TEAM.includes(user.department) ? [deskLink] : [])]
+  if (user.department === BROADCAST_DEPT) return [ncrLink]
+  if (user.department === INPUT_DEPT) return [dashboard, incomingLink]
+  if (DESK_TEAM.includes(user.department)) return [dashboard, deskLink]
+  return [dashboard]
 }
+
+// Only the Chairman and HR get the Attendance page (who has come to work)
+function menuFor(user) {
+  const base = baseMenu(user)
+  if (user.role === 'chairman') {
+    // Dashboard, News monitoring, Reports, Attendance, Team
+    return [...base.slice(0, -1), attendanceLink, base[base.length - 1]]
+  }
+  if (user.department === HR_DEPT) return [...base, attendanceLink]
+  return base
+}
+
+/*
+  Palette
+  white     #FFFFFF  page + cards
+  ink       #2B0A10  primary text (deep red-black)
+  red       #C8102E  brand / active / primary actions
+  red-deep  #8F0B20  pressed + gradients
+  blush     #FDECEE  active tint, hover tint
+  line      #F3DDE0  borders
+*/
+const css = `
+.mh-shell { color-scheme: light; color: #2B0A10; background: #FFFFFF; }
+/* keep pages that still use the old "card" class readable on the white shell */
+.mh-shell .card {
+  background: #FFFFFF;
+  color: #2B0A10;
+  border: 1px solid #F3DDE0;
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(43,10,16,.04);
+}
+`
+
+const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8102E]'
 
 export default function DashboardLayout() {
   const { user } = useAuth()
   const { pathname } = useLocation()
   const [pending, setPending] = useState(0)
+  const loggedFor = useRef('')
   const nav = menuFor(user)
   const name = user.name || user.email || 'User'
   const to = path => `${HOME[user.role]}/${path}`
-  const isDeskMgr = user.role === 'manager' && user.department === DESK_DEPT
-  const isBroadcastMgr = user.role === 'manager' && user.department === BROADCAST_DEPT
-  const badge = path => ((isDeskMgr || isBroadcastMgr) && path === '' ? pending : 0)
+  const isEmployee = user.role === 'employee'
+  const badgePath = isEmployee && user.department === INPUT_DEPT ? 'incoming'
+    : isEmployee && DESK_TEAM.includes(user.department) ? 'queue' : null
+  const badge = path => (path === badgePath ? pending : 0)
+  const hasTabBar = nav.length > 0
 
-  // Notification: count of stories waiting for the desk manager to assign
+  // Login time: one record each time the person actually signs in (not on every page reload).
+  // Firebase changes lastSignInTime only on a real sign-in, so it tells us when to write again.
+  // Only the Chairman and HR can read these records (see firestore.rules).
   useEffect(() => {
-    if (!isDeskMgr) return undefined
-    return subscribeUnassigned(items => setPending(items.length), () => setPending(0))
-  }, [isDeskMgr])
+    if (!user?.uid || loggedFor.current === user.uid) return
+    const stamp = getAuth().currentUser?.metadata?.lastSignInTime || ''
+    const store = stamp ? window.localStorage : window.sessionStorage
+    const key = `login-logged:${user.uid}`
+    const mark = stamp || 'session'
+    try {
+      if (store.getItem(key) === mark) { loggedFor.current = user.uid; return }
+    } catch { /* storage blocked: record the login anyway */ }
 
-  // Notification: count of approved stories waiting for the broadcasting manager to assign
+    loggedFor.current = user.uid
+    addDoc(collection(db, 'loginLogs'), {
+      uid: user.uid,
+      name: user.name ?? '',
+      role: user.role ?? '',
+      department: user.department ?? '',
+      at: serverTimestamp(),
+    })
+      .then(() => { try { store.setItem(key, mark) } catch { /* ignore */ } })
+      .catch(err => { loggedFor.current = ''; console.error('Could not record login time:', err) })
+  }, [user?.uid])
+
+  // Notification: stories waiting for this employee to decide on or take
   useEffect(() => {
-    if (!isBroadcastMgr) return undefined
-    return subscribeBroadcastBoard(
-      items => setPending(items.filter(s => s.destination === 'Broadcast Queue').length),
-      () => setPending(0)
-    )
-  }, [isBroadcastMgr])
+    if (!isEmployee) return undefined
+    if (user.department === INPUT_DEPT) {
+      return subscribeIncoming(items => setPending(items.length), () => setPending(0))
+    }
+    if (DESK_TEAM.includes(user.department)) {
+      return subscribeProduction(
+        items => setPending(items.filter(s => (user.department === DESK_DEPT ? s.textStatus : s.videoStatus) === 'Pending').length),
+        () => setPending(0)
+      )
+    }
+    return undefined
+  }, [isEmployee, user.department])
 
   return (
-    <div className="min-h-[100dvh] md:flex">
-      {/* Desktop: floating glass sidebar */}
-      <aside className="sticky top-3 m-3 hidden h-[calc(100dvh-1.5rem)] w-72 shrink-0 flex-col rounded-[28px] border border-white/80 bg-white/70 p-4 shadow-[0_10px_40px_rgba(0,0,0,0.08)] backdrop-blur-2xl md:flex">
-        <div className="flex items-center gap-3 px-1 pb-5 pt-1">
-          <img src="/assets/maha-news-logo.png" alt="MAHAA NEWS" className="h-12 w-12 rounded-2xl object-cover shadow-lg shadow-red-900/20" />
-          <div>
-            <p className="font-bold leading-tight tracking-tight">MAHAA NEWS</p>
-            <p className="text-xs text-neutral-500">{user.department || 'Newsroom'}</p>
+    <div
+      className="mh-shell relative min-h-[100dvh] bg-white md:flex"
+      style={{ fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable", "Segoe UI", system-ui, "Helvetica Neue", sans-serif' }}
+    >
+      <style>{css}</style>
+
+      {/* Tablet/Desktop: flat white sidebar with a hairline divider */}
+      <aside className="sticky top-0 z-10 hidden h-[100dvh] w-64 shrink-0 flex-col border-r border-[#F3DDE0] bg-white px-3 py-4 md:flex lg:w-72">
+        <div className="flex items-center gap-3 px-2.5 pb-5 pt-1">
+          <img src="/assets/maha-news-logo.png" alt="MAHAA NEWS" className="h-10 w-10 shrink-0 rounded-[12px] object-cover ring-1 ring-[#F3DDE0] lg:h-11 lg:w-11" />
+          <div className="min-w-0">
+            <p className="truncate text-[16px] font-bold leading-tight tracking-tight text-[#2B0A10] lg:text-[17px]">MAHAA NEWS</p>
+            <p className="truncate text-[12px] text-[#2B0A10]/50 lg:text-[13px]">{user.department || 'Newsroom'}</p>
           </div>
         </div>
 
+        <p className="px-3 pb-2 text-[11px] font-semibold tracking-wide text-[#C8102E]">Workspace</p>
+
         <nav aria-label="Main" className="flex-1 space-y-1 overflow-y-auto">
-          {nav.map(([path, label, Icon, tile]) => (
+          {nav.map(([path, label, Icon]) => (
             <NavLink
               key={label} end to={to(path)}
               className={({ isActive }) =>
-                `group flex items-center gap-3 rounded-2xl px-2.5 py-2 text-[15px] transition ${
-                  isActive ? 'bg-white font-semibold shadow-md ring-1 ring-black/5' : 'text-neutral-600 hover:bg-black/5'
+                `group flex min-h-[44px] items-center gap-3 rounded-xl px-3 py-2 text-[14px] tracking-[-0.01em] transition lg:text-[15px] ${FOCUS} ${
+                  isActive
+                    ? 'bg-[#FDECEE] font-semibold text-[#C8102E]'
+                    : 'font-medium text-[#2B0A10]/65 hover:bg-[#FFF5F6] hover:text-[#2B0A10]'
                 }`}
             >
-              <span className={`grid h-8 w-8 place-items-center rounded-[10px] text-white shadow-sm transition group-hover:scale-105 ${tile}`}>
-                <Icon size={17} />
-              </span>
-              {label}
-              {badge(path) > 0 && <span aria-label={`${badge(path)} new`} className="ml-auto rounded-full bg-brand px-2 py-0.5 text-xs font-bold text-white">{badge(path)}</span>}
+              {({ isActive }) => (
+                <>
+                  <Icon size={18} strokeWidth={2.1} className={isActive ? 'text-[#C8102E]' : 'text-[#2B0A10]/45 group-hover:text-[#C8102E]'} />
+                  <span className="truncate">{label}</span>
+                  {badge(path) > 0 && (
+                    <span
+                      aria-label={`${badge(path)} new`}
+                      className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-[#C8102E] px-1.5 text-[12px] font-bold leading-none text-white"
+                    >
+                      {badge(path)}
+                    </span>
+                  )}
+                </>
+              )}
             </NavLink>
           ))}
         </nav>
 
-        <div className="mt-3 flex items-center gap-3 rounded-2xl bg-neutral-900 p-3 text-white">
-          <span className="grid h-10 w-10 place-items-center rounded-full bg-gradient-to-br from-red-500 to-brand font-bold uppercase">{name[0]}</span>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold">{name}</p>
-            <p className="text-xs capitalize text-neutral-400">{user.role}</p>
+        <div className="mt-3 space-y-2">
+          <div className="flex items-center gap-3 rounded-2xl border border-[#F3DDE0] bg-[#FFF5F6] p-2.5">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#C8102E] font-semibold uppercase text-white">{name[0]}</span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[14px] font-semibold text-[#2B0A10]">{name}</p>
+              <p className="truncate text-[12px] capitalize text-[#2B0A10]/50">{user.role}</p>
+            </div>
           </div>
-          <button onClick={logout} aria-label="Sign out" className="rounded-full p-2 transition hover:bg-white/10">
-            <LogOut size={18} />
+          <button
+            onClick={logout}
+            className={`flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#F3DDE0] bg-white py-2.5 text-[14px] font-medium text-[#C8102E] transition hover:bg-[#FDECEE] active:scale-[0.98] lg:text-[15px] ${FOCUS}`}
+          >
+            <LogOut size={17} /> Logout
           </button>
         </div>
       </aside>
 
       {/* Mobile: top bar */}
-      <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-black/5 bg-white/75 px-4 py-3 backdrop-blur-xl md:hidden">
-        <img src="/assets/maha-news-logo.png" alt="MAHAA NEWS" className="h-9 w-9 rounded-xl object-cover" />
-        <p className="flex-1 font-bold tracking-tight">MAHAA NEWS</p>
-        <button onClick={logout} aria-label="Sign out" className="rounded-full bg-black/5 p-2"><LogOut size={18} /></button>
+      <header
+        className="sticky top-0 z-20 flex items-center gap-3 border-b border-[#F3DDE0] bg-white/90 px-4 pb-3 backdrop-blur-xl md:hidden"
+        style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
+      >
+        <img src="/assets/maha-news-logo.png" alt="MAHAA NEWS" className="h-10 w-10 shrink-0 rounded-[12px] object-cover ring-1 ring-[#F3DDE0]" />
+        <p className="min-w-0 flex-1 truncate text-[17px] font-bold tracking-tight text-[#2B0A10] sm:text-[18px]">MAHAA NEWS</p>
+        <button onClick={logout} aria-label="Sign out" className={`grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#FDECEE] text-[#C8102E] transition active:scale-95 ${FOCUS}`}>
+          <LogOut size={18} />
+        </button>
       </header>
 
-      <main className="min-w-0 flex-1 p-4 pb-28 md:p-8 md:pb-8">
-        <div key={pathname} className="page"><Outlet /></div>
+      <main
+        className="relative z-10 min-w-0 flex-1 bg-white p-3 sm:p-4 md:p-6 md:!pb-6 lg:p-8 lg:!pb-8"
+        style={{ paddingBottom: hasTabBar ? 'calc(6.5rem + env(safe-area-inset-bottom))' : undefined }}
+      >
+        <div key={pathname} className="page mx-auto w-full max-w-[1600px]"><Outlet /></div>
       </main>
 
       {/* Mobile: bottom tab bar */}
-      {nav.length > 0 && (
+      {hasTabBar && (
         <nav
           aria-label="Main"
-          className="fixed inset-x-3 bottom-3 z-20 flex gap-1 overflow-x-auto rounded-[26px] border border-white/80 bg-white/80 p-1.5 shadow-[0_10px_40px_rgba(0,0,0,0.15)] backdrop-blur-2xl md:hidden"
+          className="fixed inset-x-3 bottom-3 z-20 flex gap-1 overflow-x-auto rounded-[22px] border border-[#F3DDE0] bg-white/95 p-1.5 shadow-[0_8px_30px_rgba(200,16,46,0.12)] backdrop-blur-xl [scrollbar-width:none] md:hidden [&::-webkit-scrollbar]:hidden"
           style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
         >
           {nav.map(([path, label, Icon]) => (
             <NavLink
               key={label} end to={to(path)}
               className={({ isActive }) =>
-                `relative flex min-w-[72px] flex-1 flex-col items-center gap-0.5 rounded-2xl px-2 py-1.5 text-[10px] font-medium transition ${
-                  isActive ? 'bg-brand text-white shadow-md shadow-red-700/30' : 'text-neutral-500'
+                `relative flex min-h-[52px] min-w-[76px] flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl px-2 py-1.5 text-[11px] leading-tight transition ${FOCUS} ${
+                  isActive ? 'bg-[#FDECEE] font-semibold text-[#C8102E]' : 'font-medium text-[#2B0A10]/55'
                 }`}
             >
-              <Icon size={20} />
+              <Icon size={22} strokeWidth={2} />
               <span className="whitespace-nowrap">{label.split(' ')[0]}</span>
-              {badge(path) > 0 && <span className="absolute right-3 top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-neutral-900 px-1 text-[10px] font-bold text-white">{badge(path)}</span>}
+              {badge(path) > 0 && (
+                <span className="absolute right-3 top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-[#C8102E] px-1 text-[11px] font-bold leading-none text-white">
+                  {badge(path)}
+                </span>
+              )}
             </NavLink>
           ))}
         </nav>

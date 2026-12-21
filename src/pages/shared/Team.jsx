@@ -1,14 +1,112 @@
 import { useEffect, useState } from 'react'
+import {
+  Search, UserPlus, Pencil, Trash2, Power, X, Users, AlertCircle, Lock,
+} from 'lucide-react'
 import useAuth from '../../hooks/useAuth'
 import { addMember, subscribeTeam, setActive, removeMember, updateMember } from '../../services/users'
-import PageHeader from '../../components/common/PageHeader'
-import DataTable from '../../components/common/DataTable'
-import Modal from '../../components/common/Modal'
 import { DEPARTMENTS } from '../../utils/constants'
 
 const EDITING = 'Editing'
 // Chairman can pick any department, including Editing even if constants.js doesn't list it
 const ALL_DEPARTMENTS = DEPARTMENTS.includes(EDITING) ? DEPARTMENTS : [...DEPARTMENTS, EDITING]
+
+/* ---------- style system ----------
+   Page          #FFFFFF
+   Label         #1C1C1E   (iOS primary text)
+   Secondary     #8E8E93   (iOS secondary text)
+   Fill          #F2F2F7   (iOS grouped fill, used for fields and controls)
+   Brand red     #C8102E   (primary actions, focus, links)
+*/
+
+const FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif'
+
+const PANEL = 'rounded-[22px] border border-black/[0.05] bg-white shadow-[0_1px_2px_rgba(20,20,40,0.04),0_10px_30px_rgba(20,20,40,0.07)]'
+const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8102E]'
+const BTN_RED = `inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-gradient-to-b from-[#E0183A] to-[#B30E29] px-4 text-[13px] font-semibold text-white shadow-[0_4px_12px_rgba(200,16,46,0.35)] transition hover:brightness-110 active:scale-[0.98] disabled:opacity-50 disabled:shadow-none ${FOCUS}`
+const BTN_GLASS = `inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-[#F2F2F7] px-4 text-[13px] font-semibold text-[#1C1C1E] transition hover:bg-[#E9E9EF] active:scale-[0.98] disabled:opacity-50 ${FOCUS}`
+// text-base on phones stops iOS Safari zooming into inputs; smaller from sm up
+const FIELD = 'mt-1 w-full rounded-xl bg-[#F2F2F7] px-3 py-2.5 text-base font-normal text-[#1C1C1E] outline-none ring-1 ring-transparent transition placeholder:text-[#8E8E93] focus:bg-white focus:ring-2 focus:ring-[#C8102E] disabled:cursor-not-allowed disabled:opacity-60 sm:text-[14px]'
+
+const ROLE_COLORS = {
+  chairman: '#FF3B30',
+  manager: '#AF52DE',
+  employee: '#0A84FF',
+}
+
+/* ---------- small components ---------- */
+
+function RolePill({ role }) {
+  const color = ROLE_COLORS[role] || '#8E8E93'
+  return (
+    <span
+      className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize"
+      style={{ background: `${color}1A`, color }}
+    >
+      {role}
+    </span>
+  )
+}
+
+function StatusPill({ active }) {
+  const color = active ? '#30B158' : '#8E8E93'
+  return (
+    <span
+      className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold"
+      style={{ background: `${color}1A`, color }}
+    >
+      <span className="h-1.5 w-1.5 rounded-full" style={{ background: color }} />
+      {active ? 'Active' : 'Inactive'}
+    </span>
+  )
+}
+
+// iOS-style sheet: slides up from the bottom on phones, centred card on larger screens
+function DarkModal({ title, onClose, children }) {
+  useEffect(() => {
+    const onKey = e => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+      style={{ fontFamily: FONT }}
+      onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}
+    >
+      <div
+        role="dialog" aria-modal="true" aria-label={title}
+        className="flex max-h-[90dvh] w-full max-w-sm flex-col overflow-hidden rounded-t-[28px] border border-black/[0.05] bg-white text-[#1C1C1E] shadow-[0_24px_64px_rgba(20,20,40,0.25)] sm:rounded-[28px]"
+      >
+        <div className="flex items-center justify-between gap-2 border-b border-black/[0.06] px-4 py-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-[11px] text-white"
+              style={{
+                background: 'linear-gradient(160deg, #E0183A, #B30E29)',
+                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.35), 0 4px 10px rgba(200,16,46,0.3)',
+              }}
+            >
+              <Users size={15} strokeWidth={2.2} />
+            </span>
+            <span className="truncate text-[16px] font-bold capitalize tracking-[-0.02em]">{title}</span>
+          </div>
+          <button onClick={onClose} aria-label="Close" className={`grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#F2F2F7] text-[#8E8E93] transition hover:bg-[#E9E9EF] hover:text-[#1C1C1E] ${FOCUS}`}>
+            <X size={16} />
+          </button>
+        </div>
+        <div
+          className="overflow-y-auto p-4"
+          style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
+        >
+          {children}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/* ---------- page ---------- */
 
 export default function Team() {
   const { user } = useAuth()
@@ -99,13 +197,13 @@ export default function Team() {
     setBusy(false)
   }
 
-  const rows = team.filter(m =>
-    m.id !== user.uid &&
+  const others = team.filter(m => m.id !== user.uid)
+  const rows = others.filter(m =>
     `${m.name} ${m.department} ${m.designation}`.toLowerCase().includes(q.toLowerCase()))
 
   const input = (key, label, props) => (
-    <label className="block text-sm">{label}
-      <input required {...props} value={form[key]} onChange={e => setForm({ ...form, [key]: e.target.value })} className="mt-1 w-full rounded-xl bg-slate-100 px-3 py-2.5 outline-none focus:ring-2 focus:ring-brand" />
+    <label className="block text-[12px] font-semibold text-[#3A3A3C]">{label}
+      <input required {...props} value={form[key]} onChange={e => setForm({ ...form, [key]: e.target.value })} className={FIELD} />
     </label>
   )
 
@@ -114,45 +212,165 @@ export default function Team() {
     ? (chairman ? [...new Set([...ALL_DEPARTMENTS, form.department])] : [form.department])
     : []
 
+  const heading = chairman ? 'Team' : `${user.department} team`
+  // Table layout only from xl up (the sidebar eats width on md/lg); stacked cards below
+  const grid = 'xl:grid-cols-[minmax(0,1.8fr)_80px_minmax(0,1fr)_minmax(0,1fr)_200px]'
+  const iconBtn = `grid h-9 w-9 shrink-0 place-items-center rounded-full transition active:scale-95 sm:h-8 sm:w-8 ${FOCUS}`
+
   return (
-    <>
-      <PageHeader title={chairman ? 'Team' : `${user.department} team`}>
-        <div className="flex gap-2">
-          {options.map(o => (
-            <button key={o.key} onClick={() => open(o)} className={`rounded-xl px-4 py-2 font-medium ${o.role === 'manager' ? 'bg-brand text-white' : 'bg-neutral-900 text-white'}`}>{o.label}</button>
-          ))}
-        </div>
-      </PageHeader>
-      <input aria-label="Search team" placeholder="Search by name, department or designation" value={q} onChange={e => setQ(e.target.value)} className="mb-4 w-full max-w-md rounded-xl bg-white px-3 py-2 outline-none ring-1 ring-black/10 focus:ring-2 focus:ring-brand" />
-      {error && !form && !toDelete && <p role="alert" className="mb-3 text-brand">{error}</p>}
-      <DataTable rows={rows} columns={[
-        { label: 'Name', render: m => <><b>{m.name}</b><div className="text-neutral-500">{m.email}</div></> },
-        { label: 'Role', render: m => m.role },
-        { label: 'Department', render: m => m.department },
-        { label: 'Designation', render: m => m.designation },
-        { label: 'Access', render: m => (
-          <div className="flex flex-wrap items-center gap-2">
-            {manageableRoles.includes(m.role) && (
-              <button onClick={() => openEdit(m)} className="rounded-lg border px-3 py-1">Edit</button>
-            )}
-            {manageableRoles.includes(m.role)
-              ? <button onClick={() => setActive(m.id, !m.active).catch(e => setError(e.message))} className="rounded-lg border px-3 py-1">{m.active ? 'Deactivate' : 'Reactivate'}</button>
-              : <span>{m.active ? 'Active' : 'Inactive'}</span>}
-            {chairman && (
-              <button onClick={() => { setError(''); setToDelete(m) }} className="rounded-lg border border-brand px-3 py-1 text-brand hover:bg-brand hover:text-white">Delete</button>
-            )}
+    <div
+      className="relative min-w-0 overflow-hidden rounded-3xl bg-white p-3 text-[#1C1C1E] sm:p-5 xl:p-6"
+      style={{ fontFamily: FONT }}
+    >
+      <div className="mx-auto w-full max-w-6xl space-y-4 sm:space-y-5">
+        {/* Header */}
+        <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <h1 className="truncate text-[26px] font-bold leading-[1.1] tracking-[-0.035em] text-[#1C1C1E] sm:text-[34px]">{heading}</h1>
+            <p className="mt-1 text-[13px] text-[#8E8E93]">
+              {others.length} {others.length === 1 ? 'member' : 'members'}
+            </p>
           </div>
-        ) },
-      ]} />
+          <div className="flex flex-wrap gap-2">
+            {options.map(o => (
+              <button key={o.key} onClick={() => open(o)} className={`${o.role === 'manager' ? BTN_RED : BTN_GLASS} flex-1 sm:flex-none`}>
+                <UserPlus size={14} /> {o.label}
+              </button>
+            ))}
+          </div>
+        </header>
+
+        {error && !form && !toDelete && (
+          <p role="alert" className="flex items-center gap-2 rounded-2xl bg-[#FF3B30]/10 px-3 py-2.5 text-[13px] font-medium text-[#C8102E]">
+            <AlertCircle size={16} className="shrink-0" /> {error}
+          </p>
+        )}
+
+        {/* Team list */}
+        <section className={`${PANEL} overflow-hidden`} aria-label="Team members">
+          <div className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center">
+            <div className="flex items-center gap-2.5 sm:mr-1">
+              <span
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-[11px] text-white"
+                style={{
+                  background: 'linear-gradient(160deg, #0A84FF, #0A84FFcc)',
+                  boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.35), 0 4px 10px #0A84FF40',
+                }}
+              >
+                <Users size={15} strokeWidth={2.2} />
+              </span>
+              <h2 className="text-[16px] font-bold tracking-[-0.02em] text-[#1C1C1E]">Members</h2>
+            </div>
+
+            <label className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-full bg-[#F2F2F7] px-3 focus-within:ring-2 focus-within:ring-[#C8102E]">
+              <Search size={14} className="shrink-0 text-[#8E8E93]" />
+              <input
+                aria-label="Search team" placeholder="Search name, department or designation"
+                value={q} onChange={e => setQ(e.target.value)}
+                className="min-w-0 flex-1 bg-transparent text-base text-[#1C1C1E] outline-none placeholder:text-[#8E8E93] sm:text-[13px]"
+              />
+            </label>
+          </div>
+
+          {rows.length ? (
+            <>
+              <div className={`hidden gap-3 border-y border-black/[0.06] bg-[#FAFAFC] px-4 py-2 text-[11px] font-semibold text-[#8E8E93] xl:grid ${grid}`}>
+                <span>Name</span><span>Role</span><span>Department</span><span>Designation</span><span className="text-right">Access</span>
+              </div>
+              <ul className="divide-y divide-black/[0.06] border-t border-black/[0.06] xl:border-t-0">
+                {rows.map(m => {
+                  const manageable = manageableRoles.includes(m.role)
+                  return (
+                    <li key={m.id} className={`flex flex-col gap-2 px-4 py-3 transition hover:bg-[#F7F7FA] xl:grid xl:items-center xl:gap-3 xl:py-2.5 ${grid} ${m.active ? '' : 'opacity-70'}`}>
+                      {/* name + email, status pill beside it below xl */}
+                      <div className="flex min-w-0 items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-[14px] font-semibold leading-snug tracking-[-0.01em] text-[#1C1C1E] [overflow-wrap:anywhere]">{m.name}</p>
+                          <p className="mt-0.5 text-[12px] leading-snug text-[#8E8E93] [overflow-wrap:anywhere]">{m.email}</p>
+                        </div>
+                        <span className="shrink-0 xl:hidden"><StatusPill active={m.active} /></span>
+                      </div>
+
+                      {/* role, department, designation: chips below xl, table cells on xl */}
+                      <div className="flex flex-wrap items-center gap-1.5 xl:contents">
+                        <RolePill role={m.role} />
+                        <p className="rounded-full bg-[#F2F2F7] px-2 py-0.5 text-[11px] text-[#3A3A3C] xl:bg-transparent xl:p-0 xl:text-[13px]">
+                          {m.department}
+                        </p>
+                        <p className="rounded-full bg-[#F2F2F7] px-2 py-0.5 text-[11px] text-[#6C6C70] xl:bg-transparent xl:p-0 xl:text-[13px]">
+                          {m.designation || '—'}
+                        </p>
+                      </div>
+
+                      {/* actions */}
+                      <div className="flex items-center justify-end gap-1.5 border-t border-black/[0.05] pt-2 xl:border-0 xl:pt-0">
+                        <span className="mr-auto hidden xl:inline-flex"><StatusPill active={m.active} /></span>
+                        {manageable ? (
+                          <>
+                            <button
+                              onClick={() => openEdit(m)} aria-label={`Edit ${m.name}`} title="Edit"
+                              className={`${iconBtn} bg-[#F2F2F7] text-[#3A3A3C] hover:bg-[#E5E5EA]`}
+                            >
+                              <Pencil size={14} />
+                            </button>
+                            <button
+                              onClick={() => setActive(m.id, !m.active).catch(e => setError(e.message))}
+                              aria-label={`${m.active ? 'Deactivate' : 'Reactivate'} ${m.name}`}
+                              title={m.active ? 'Deactivate' : 'Reactivate'}
+                              className={`${iconBtn} ${m.active
+                                ? 'bg-[#FF9F0A]/15 text-[#C47A00] hover:bg-[#FF9F0A]/25'
+                                : 'bg-[#30B158]/15 text-[#1F8A41] hover:bg-[#30B158]/25'}`}
+                            >
+                              <Power size={14} />
+                            </button>
+                          </>
+                        ) : (
+                          <span title="You cannot manage this role" className="grid h-8 w-8 place-items-center text-[#C7C7CC]">
+                            <Lock size={14} />
+                          </span>
+                        )}
+                        {chairman && (
+                          <button
+                            onClick={() => { setError(''); setToDelete(m) }} aria-label={`Delete ${m.name}`} title="Delete"
+                            className={`${iconBtn} bg-[#FF3B30]/10 text-[#D3281E] hover:bg-[#FF3B30]/20`}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            </>
+          ) : (
+            <div className="flex flex-col items-center gap-1 border-t border-black/[0.06] px-4 py-8 text-center">
+              <span className="mb-1 grid h-10 w-10 place-items-center rounded-full bg-[#F2F2F7] text-[#8E8E93]">
+                <Users size={18} strokeWidth={1.8} />
+              </span>
+              <p className="text-[15px] font-semibold tracking-[-0.01em] text-[#1C1C1E]">{q ? 'No members match' : 'No members yet'}</p>
+              <p className="max-w-xs text-[13px] text-[#8E8E93]">
+                {q ? 'Try a different name, department or designation.' : 'Use the add button above to create the first account.'}
+              </p>
+              {q && (
+                <button onClick={() => setQ('')} className="mt-1 text-[13px] font-semibold text-[#C8102E] underline-offset-4 hover:underline">
+                  Clear search
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+      </div>
+
       {form && (
-        <Modal title={title} onClose={closeForm}>
-          <form onSubmit={submit} className="space-y-3">
+        <DarkModal title={title} onClose={closeForm}>
+          <form onSubmit={submit} className="space-y-3.5">
             {input('name', 'Full name')}
             {editing ? (
-              <div className="text-sm">
+              <div className="text-[12px] font-semibold text-[#3A3A3C]">
                 Email (login)
-                <p className="mt-1 w-full rounded-xl bg-slate-100 px-3 py-2.5 text-neutral-500">{form.email}</p>
-                <p className="mt-1 text-xs text-neutral-500">The login email and password cannot be changed from here.</p>
+                <p className="mt-1 w-full rounded-xl bg-[#F7F7FA] px-3 py-2.5 text-[14px] font-normal text-[#8E8E93] ring-1 ring-black/[0.05] [overflow-wrap:anywhere]">{form.email}</p>
+                <p className="mt-1 text-[11px] font-normal text-[#8E8E93]">The login email and password cannot be changed from here.</p>
               </div>
             ) : (
               <>
@@ -160,32 +378,59 @@ export default function Team() {
                 {input('password', 'Temporary password', { type: 'password', minLength: 8, autoComplete: 'new-password' })}
               </>
             )}
-            <label className="block text-sm">Department
-              <select disabled={!chairman} value={form.department} onChange={e => setForm({ ...form, department: e.target.value })} className="mt-1 w-full rounded-xl bg-slate-100 px-3 py-2.5">
-                {deptChoices.map(d => <option key={d}>{d}</option>)}
+            <label className="block text-[12px] font-semibold text-[#3A3A3C]">Department
+              <select
+                disabled={!chairman} value={form.department}
+                onChange={e => setForm({ ...form, department: e.target.value })}
+                className={`${FIELD} [color-scheme:light]`}
+              >
+                {deptChoices.map(d => <option key={d} className="bg-white text-[#1C1C1E]">{d}</option>)}
               </select>
             </label>
             {input('designation', 'Designation')}
-            {error && <p role="alert" className="text-sm text-brand">{error}</p>}
-            <button disabled={busy} className="w-full rounded-xl bg-black py-2.5 text-white disabled:opacity-50">
-              {busy ? (editing ? 'Saving…' : 'Adding…') : (editing ? 'Save changes' : title)}
-            </button>
+            {error && (
+              <p role="alert" className="flex items-center gap-2 rounded-xl bg-[#FF3B30]/10 px-3 py-2 text-[12px] font-medium text-[#C8102E]">
+                <AlertCircle size={14} className="shrink-0" /> {error}
+              </p>
+            )}
+            <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row">
+              <button type="button" onClick={closeForm} className={`${BTN_GLASS} flex-1`}>Cancel</button>
+              <button disabled={busy} className={`${BTN_RED} flex-1`}>
+                {busy ? (editing ? 'Saving…' : 'Adding…') : (editing ? 'Save changes' : title)}
+              </button>
+            </div>
           </form>
-        </Modal>
+        </DarkModal>
       )}
+
       {toDelete && (
-        <Modal title="Delete member" onClose={() => setToDelete(null)}>
-          <div className="space-y-3 text-sm">
-            <p>Delete <b>{toDelete.name}</b> ({toDelete.email})? They will lose access to the app immediately.</p>
-            <p className="text-neutral-500">Their login stays in Firebase Authentication until you remove it there. Use Deactivate instead if you may want them back.</p>
-            {error && <p role="alert" className="text-brand">{error}</p>}
-            <div className="flex gap-2">
-              <button onClick={() => setToDelete(null)} className="flex-1 rounded-xl border py-2.5">Cancel</button>
-              <button onClick={confirmDelete} disabled={busy} className="flex-1 rounded-xl bg-brand py-2.5 text-white disabled:opacity-50">{busy ? 'Deleting…' : 'Delete'}</button>
+        <DarkModal title="Delete member" onClose={() => setToDelete(null)}>
+          <div className="space-y-3">
+            <div className="rounded-2xl bg-[#F7F7FA] p-3 ring-1 ring-black/[0.05]">
+              <p className="text-[14px] font-semibold text-[#1C1C1E] [overflow-wrap:anywhere]">{toDelete.name}</p>
+              <p className="mt-0.5 text-[12px] text-[#8E8E93] [overflow-wrap:anywhere]">{toDelete.email}</p>
+            </div>
+            <p className="text-[14px] text-[#1C1C1E]">They will lose access to the app immediately.</p>
+            <p className="text-[12px] text-[#8E8E93]">
+              Their login stays in Firebase Authentication until you remove it there. Use Deactivate instead if you may want them back.
+            </p>
+            {error && (
+              <p role="alert" className="flex items-center gap-2 rounded-xl bg-[#FF3B30]/10 px-3 py-2 text-[12px] font-medium text-[#C8102E]">
+                <AlertCircle size={14} className="shrink-0" /> {error}
+              </p>
+            )}
+            <div className="flex flex-col-reverse gap-2 sm:flex-row">
+              <button onClick={() => setToDelete(null)} className={`${BTN_GLASS} flex-1`}>Cancel</button>
+              <button
+                onClick={confirmDelete} disabled={busy}
+                className={`inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full bg-gradient-to-b from-[#FF4A3F] to-[#E02D22] px-4 text-[13px] font-semibold text-white shadow-[0_4px_12px_rgba(255,59,48,0.35)] transition hover:brightness-110 active:scale-[0.98] disabled:opacity-50 ${FOCUS}`}
+              >
+                <Trash2 size={14} /> {busy ? 'Deleting…' : 'Delete'}
+              </button>
             </div>
           </div>
-        </Modal>
+        </DarkModal>
       )}
-    </>
+    </div>
   )
 }
