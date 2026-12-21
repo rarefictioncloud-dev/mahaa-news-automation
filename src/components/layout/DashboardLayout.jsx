@@ -137,7 +137,7 @@ export default function DashboardLayout() {
       {/* Tablet/Desktop: flat white sidebar with a hairline divider */}
       <aside className="sticky top-0 z-10 hidden h-[100dvh] w-64 shrink-0 flex-col border-r border-[#F3DDE0] bg-white px-3 py-4 md:flex lg:w-72">
         <div className="flex items-center gap-3 px-2.5 pb-5 pt-1">
-          <img src="/assets/maha-news-logo.png" alt="MAHAA NEWS" className="h-10 w-10 shrink-0 rounded-[12px] object-cover ring-1 ring-[#F3DDE0] lg:h-11 lg:w-11" />
+          <img src={`${import.meta.env.BASE_URL}assets/maha-news-logo.png`} alt="MAHAA NEWS" className="h-10 w-10 shrink-0 rounded-[12px] object-cover ring-1 ring-[#F3DDE0] lg:h-11 lg:w-11" />
           <div className="min-w-0">
             <p className="truncate text-[16px] font-bold leading-tight tracking-tight text-[#2B0A10] lg:text-[17px]">MAHAA NEWS</p>
             <p className="truncate text-[12px] text-[#2B0A10]/50 lg:text-[13px]">{user.department || 'Newsroom'}</p>
@@ -197,7 +197,7 @@ export default function DashboardLayout() {
         className="sticky top-0 z-20 flex items-center gap-3 border-b border-[#F3DDE0] bg-white/90 px-4 pb-3 backdrop-blur-xl md:hidden"
         style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
       >
-        <img src="/assets/maha-news-logo.png" alt="MAHAA NEWS" className="h-10 w-10 shrink-0 rounded-[12px] object-cover ring-1 ring-[#F3DDE0]" />
+        <img src={`${import.meta.env.BASE_URL}assets/maha-news-logo.png`} alt="MAHAA NEWS" className="h-10 w-10 shrink-0 rounded-[12px] object-cover ring-1 ring-[#F3DDE0]" />
         <p className="min-w-0 flex-1 truncate text-[17px] font-bold tracking-tight text-[#2B0A10] sm:text-[18px]">MAHAA NEWS</p>
         <button onClick={logout} aria-label="Sign out" className={`grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#FDECEE] text-[#C8102E] transition active:scale-95 ${FOCUS}`}>
           <LogOut size={18} />
